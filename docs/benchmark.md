@@ -86,6 +86,15 @@ names the verification commands as plain text. Claude runs with
   faulty implementations its tests reject. A fault counts as caught when a
   test that passes on the reference implementation fails on it, so tests that
   settle an open point differently are ignored.
+- `plan-implement-due-date`: plan a one-value change as an OpenSpec change,
+  then, in the same session, implement it: the invoice payment term goes from
+  14 to 30 days in `app/invoice.py`. The request leaves nothing open, so the
+  task has no ambiguity score (`n/a`). It exists to compare the overhead of
+  each arm on a trivial change: artifact lines and tokens. Scores: hidden
+  acceptance tests (of 4), the share of 3 faulty implementations its tests
+  reject, non-test lines added and artifact lines.
+- Every plan-implement run also records `artifact_lines_count`: the lines the
+  agent added under `openspec/` against the fixture commit.
 - `review-export`: review a branch with 6 planted problems that need the
   spec, the standards or code outside the diff. Score: the share of problems
   the report names. In both review tasks, a described problem that no term
