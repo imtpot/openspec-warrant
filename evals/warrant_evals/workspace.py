@@ -14,15 +14,24 @@ def _run(args: list[str], cwd: Path) -> None:
 CACHE = Path.home() / '.cache' / 'warrant-evals'
 
 
-def openspec_skills() -> Path:
-    """The OpenSpec workflow skills for the installed CLI version, cloned once into a cache."""
-    version = subprocess.run(['openspec', '--version'], capture_output=True, text=True, check=True).stdout.strip()
-    clone = CACHE / f'openspec-{version}'
+def tagged_skills(url: str, name: str, tag: str) -> Path:
+    """The `skills` directory of a repository at a tag, cloned once into a cache."""
+    clone = CACHE / f'{name}-{tag.removeprefix("v")}'
     if not clone.exists():
         CACHE.mkdir(parents=True, exist_ok=True)
-        url = 'https://github.com/Fission-AI/OpenSpec'
-        _run(['git', 'clone', '-q', '--depth', '1', '--branch', f'v{version}', url, str(clone)], CACHE)
+        _run(['git', 'clone', '-q', '--depth', '1', '--branch', tag, url, str(clone)], CACHE)
     return clone / 'skills'
+
+
+def openspec_skills() -> Path:
+    """The OpenSpec workflow skills for the installed CLI version."""
+    version = subprocess.run(['openspec', '--version'], capture_output=True, text=True, check=True).stdout.strip()
+    return tagged_skills('https://github.com/Fission-AI/OpenSpec', 'openspec', f'v{version}')
+
+
+def superpowers_skills() -> Path:
+    """The skills of obra/superpowers at tag v7.0.2."""
+    return tagged_skills('https://github.com/obra/superpowers', 'superpowers', 'v7.0.2')
 
 
 def prepare_workspace(workspace: Path, source: Path, extra: Sequence[Path] = ()) -> None:

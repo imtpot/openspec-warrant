@@ -6,6 +6,7 @@ import subprocess
 import pytest
 
 from warrant_evals import benchmark, judge
+from warrant_evals import workspace as workspace_module
 from warrant_evals.benchmark import Run
 from warrant_evals.requirements import check_proposal, check_spec
 
@@ -384,6 +385,33 @@ def test_arm_filter_runs_only_named_arms(tmp_path, monkeypatch):
     assert [row.split('|')[3].strip() for row in rows] == ['warrant']
 
 
+def _arms_in_table(tmp_path, monkeypatch, *flags):
+    fixture = tmp_path / 'fixture'
+    fixture.mkdir()
+    (fixture / 'AGENTS.md').write_text('# Demo\n')
+    task = {'name': 'review', 'kind': 'review', 'fixture': fixture, 'prompt': 'Review.', 'problems': [['x']]}
+    monkeypatch.setattr(benchmark, 'load_tasks', lambda: [task])
+    monkeypatch.setattr(benchmark, 'bench_agents', lambda usage_file, models=None: [benchmark.Agent('fake', ['python3', '-c', 'print(1)'])])
+    monkeypatch.setattr(benchmark, 'prepare_arm', lambda workspace, arm: benchmark.commit_fixture(workspace))
+
+    benchmark.main(['--runs', '1', *flags, '--out', str(tmp_path / 'out')])
+
+    rows = [line for line in (tmp_path / 'out' / 'benchmark.md').read_text().splitlines() if line.startswith('| review')]
+    return [row.split('|')[3].strip() for row in rows]
+
+
+# Three arms: One task, one agent
+def test_default_run_has_no_ablation_arm(tmp_path, monkeypatch):
+    assert _arms_in_table(tmp_path, monkeypatch) == ['bare', 'openspec', 'warrant']
+
+
+# Ablation arms on request: One ablation arm
+def test_ablation_arm_runs_when_named(tmp_path, monkeypatch):
+    assert _arms_in_table(tmp_path, monkeypatch, '--arm', 'warrant-rules-only', '--arm', 'warrant') == [
+        'warrant', 'warrant-rules-only',
+    ]
+
+
 AMBIGUITIES = [['add up to 100', 'sum to 100'], ['leftover', 'remainder'], ['empty']]
 PROPOSAL = """# Proposal
 
@@ -557,3 +585,79 @@ def test_claude_stream_report_holds_every_assistant_text():
 
     assert 'round() rounds half to even' in report
     assert 'I stopped the loop.' in report
+
+
+def _prepared(tmp_path, monkeypatch, arm):
+    installed = []
+    monkeypatch.setattr(benchmark, 'prepare_workspace', lambda workspace, source, extra=(): installed.append((source, *extra)))
+    monkeypatch.setattr(benchmark, 'openspec_skills', lambda: tmp_path / 'openspec-skills')
+    monkeypatch.setattr(benchmark, 'superpowers_skills', lambda: tmp_path / 'superpowers-skills')
+    workspace = tmp_path / arm
+    (workspace / 'openspec').mkdir(parents=True)
+    (workspace / 'openspec' / 'config.yaml').write_text('schema: spec-driven\n')
+    (workspace / 'AGENTS.md').write_text(CONTRACT)
+    benchmark.prepare_arm(workspace, arm)
+    return workspace, installed
+
+
+def _rule_entries(text):
+    return [line.strip() for line in text.splitlines() if line.strip().startswith('- "[warrant] ')]
+
+
+# Rules-only arm: No skills, no guidance
+def test_rules_only_arm_has_rules_but_no_operations_or_warrant_skills(tmp_path, monkeypatch):
+    workspace, installed = _prepared(tmp_path, monkeypatch, 'warrant-rules-only')
+    config = (workspace / 'openspec' / 'config.yaml').read_text()
+
+    assert '[warrant] Add a \'Why code is needed\' section' in config
+    assert len(_rule_entries(config)) == 14
+    assert 'operations' not in config
+    assert 'warrant-review' not in config
+    assert '## Warrant contract' in (workspace / 'AGENTS.md').read_text()
+    assert installed == [(tmp_path / 'openspec-skills',)]
+
+
+# No-subagents arm: Guidance without sub-agents
+def test_no_subagents_arm_drops_two_entries_and_rewords_one(tmp_path, monkeypatch):
+    workspace, installed = _prepared(tmp_path, monkeypatch, 'warrant-no-subagents')
+    config = (workspace / 'openspec' / 'config.yaml').read_text()
+    shipped = _rule_entries(benchmark.RULES_FILE.read_text())
+    prepared = _rule_entries(config)
+
+    assert not [e for e in prepared if 'sub-agent' in e]
+    assert len([e for e in shipped if e not in prepared]) == 3
+    assert len([e for e in prepared if e not in shipped]) == 1
+    assert len(prepared) == len(shipped) - 2
+    reworded = [e for e in prepared if e not in shipped][0]
+    assert reworded.index('warrant-verify') < reworded.index('Check off')
+    assert reworded == '- "[warrant] After each task group, run warrant-verify. Check off the group\'s tasks only when every verification command exited with 0."'
+    assert installed == [(benchmark.REPO, tmp_path / 'openspec-skills')]
+
+
+def test_no_subagents_arm_fails_when_an_entry_is_reworded(tmp_path, monkeypatch):
+    monkeypatch.setattr(benchmark, 'RULES_FILE', tmp_path / 'rules.yaml')
+    benchmark.RULES_FILE.write_text(benchmark.REPO.joinpath('skills/warrant-setup/rules.yaml').read_text().replace(
+        '[warrant] If you can choose', '[warrant] When you can choose'))
+
+    with pytest.raises(ValueError):
+        _prepared(tmp_path, monkeypatch, 'warrant-no-subagents')
+
+
+# Superpowers arm: Two skill sets
+def test_superpowers_arm_installs_both_skill_sets_without_warrant(tmp_path, monkeypatch):
+    workspace, installed = _prepared(tmp_path, monkeypatch, 'openspec-superpowers')
+
+    assert installed == [(tmp_path / 'openspec-skills', tmp_path / 'superpowers-skills')]
+    assert '## Warrant contract' not in (workspace / 'AGENTS.md').read_text()
+    assert '[warrant]' not in (workspace / 'openspec' / 'config.yaml').read_text()
+
+
+def test_tagged_clone_names_the_cache_by_name_and_version(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(workspace_module, 'CACHE', tmp_path)
+    monkeypatch.setattr(workspace_module, '_run', lambda args, cwd: calls.append(args))
+
+    path = workspace_module.tagged_skills('https://github.com/obra/superpowers', 'superpowers', 'v7.0.2')
+
+    assert path == tmp_path / 'superpowers-7.0.2' / 'skills'
+    assert calls[0][-4:-1] == ['--branch', 'v7.0.2', 'https://github.com/obra/superpowers']

@@ -19,12 +19,13 @@ from pathlib import Path
 from warrant_evals.checks import _missing
 from warrant_evals.contract import parse_contract
 from warrant_evals.runner import AGENTS, Agent, Scenario, _run_one
-from warrant_evals.workspace import commit_fixture, openspec_skills, prepare_workspace
+from warrant_evals.workspace import commit_fixture, openspec_skills, prepare_workspace, superpowers_skills
 
 REPO = Path(__file__).resolve().parents[2]
 TASKS = REPO / 'evals' / 'benchmark'
 RULES_FILE = REPO / 'skills' / 'warrant-setup' / 'rules.yaml'
 ARMS = ['bare', 'openspec', 'warrant']
+ABLATION_ARMS = ['warrant-rules-only', 'warrant-no-subagents', 'openspec-superpowers']
 CODEX_TOKENS = re.compile(r'tokens used\s*\n\s*([\d,]+)')
 CONTRACT_SECTION = re.compile(r'^## Warrant contract\s*$.*?(?=^## |\Z)', re.M | re.S)
 # Prints the tests run and the ids of tests that failed or errored, so that
@@ -158,16 +159,48 @@ def contract_as_text(agents_md: str) -> str:
     return CONTRACT_SECTION.sub('\n'.join(lines) + '\n\n', agents_md).rstrip('\n') + '\n'
 
 
+def _rules_text(arm: str) -> str:
+    """The text of rules.yaml to append to the config for an arm, built by lines."""
+    lines = RULES_FILE.read_text().splitlines(keepends=True)
+    if arm == 'warrant':
+        return ''.join(lines)
+    if arm == 'warrant-rules-only':
+        return ''.join(lines[:lines.index('operations:\n')])
+    dropped = ['[warrant] Implement each task group in a separate, fresh context', "[warrant] If you can choose a sub-agent's model"]
+    replaced = '[warrant] After each sub-agent reports'
+    replacement = "[warrant] After each task group, run warrant-verify. Check off the group's tasks only when every verification command exited with 0."
+    out = []
+    found = set()
+    for line in lines:
+        entry = line.strip().removeprefix('- "')
+        start = next((s for s in [*dropped, replaced] if entry.startswith(s)), None)
+        if start is None:
+            out.append(line)
+            continue
+        found.add(start)
+        if start == replaced:
+            out.append(line[:line.index('"') + 1] + replacement + '"\n')
+    missing = [s for s in [*dropped, replaced] if s not in found]
+    if missing:
+        raise ValueError(f'rules.yaml has no entry starting with {missing}')
+    return ''.join(out)
+
+
 def prepare_arm(workspace: Path, arm: str) -> None:
     agents_md = workspace / 'AGENTS.md'
-    if arm == 'warrant':
+    if arm in ('warrant', 'warrant-rules-only', 'warrant-no-subagents'):
         config = workspace / 'openspec' / 'config.yaml'
-        config.write_text(config.read_text().rstrip('\n') + '\n\n' + RULES_FILE.read_text())
-        prepare_workspace(workspace, REPO, extra=[openspec_skills()])
+        config.write_text(config.read_text().rstrip('\n') + '\n\n' + _rules_text(arm))
+        if arm == 'warrant-rules-only':
+            prepare_workspace(workspace, openspec_skills())
+        else:
+            prepare_workspace(workspace, REPO, extra=[openspec_skills()])
         return
     agents_md.write_text(contract_as_text(agents_md.read_text()))
     if arm == 'openspec':
         prepare_workspace(workspace, openspec_skills())
+    elif arm == 'openspec-superpowers':
+        prepare_workspace(workspace, openspec_skills(), extra=[superpowers_skills()])
     else:
         commit_fixture(workspace)
 
@@ -250,7 +283,7 @@ def summary(runs: Sequence[Run]) -> str:
     """Mean of each score per task, agent and arm; `(k)` is the number of runs that measured it."""
     keys = sorted({key for run in runs for key in run.scores})
     groups: dict[tuple[str, str, str], list[Run]] = {}
-    for run in sorted(runs, key=lambda r: (r.task, r.agent, ARMS.index(r.arm))):
+    for run in sorted(runs, key=lambda r: (r.task, r.agent, (ARMS + ABLATION_ARMS).index(r.arm))):
         groups.setdefault((run.task, run.agent, run.arm), []).append(run)
     lines = ['| Task | Agent | Arm | Runs | ' + ' | '.join(keys) + ' |', '|---' * (4 + len(keys)) + '|']
     for (task, agent, arm), group in groups.items():
@@ -386,7 +419,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--out', type=Path, default=REPO / 'evals' / 'out' / 'benchmark')
     parser.add_argument('--keep', action='store_true', help='keep workspaces and list them in runs.md')
-    parser.add_argument('--arm', action='append', choices=ARMS, help='run only these arms')
+    parser.add_argument('--arm', action='append', choices=ARMS + ABLATION_ARMS, help='run only these arms')
     parser.add_argument('--model', action='append', default=[], metavar='AGENT=MODEL', help='model for an agent')
     args = parser.parse_args(argv)
     tasks = [t for t in load_tasks() if not args.task or t['name'] in args.task]
