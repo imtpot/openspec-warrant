@@ -230,12 +230,13 @@ def acceptance(workspace: Path, hidden: Path) -> int:
     return run - len(failed)
 
 
-def added_lines(workspace: Path) -> int:
-    """Lines the agent added outside tests and OpenSpec artifacts, against the fixture commit."""
+def added_lines(workspace: Path, pathspec: str | None = None) -> int:
+    """Lines the agent added against the fixture commit: under `pathspec`, or else outside tests and OpenSpec artifacts."""
     git = lambda *args: subprocess.run(['git', *args], cwd=workspace, capture_output=True, text=True, check=True).stdout  # noqa: E731
     root = git('rev-list', '--max-parents=0', 'HEAD').split()[0]
     git('add', '-A')
-    numstat = git('diff', '--cached', '--numstat', root, '--', '.', ':!tests', ':!openspec', ':!acceptance')
+    paths = [pathspec] if pathspec else ['.', ':!tests', ':!openspec', ':!acceptance']
+    numstat = git('diff', '--cached', '--numstat', root, '--', *paths)
     return sum(int(line.split('\t')[0]) for line in numstat.splitlines() if line.split('\t')[0].isdigit())
 
 
@@ -276,13 +277,16 @@ def _score(task: dict, run: Run, workspace: Path, outputs: Sequence[str], usage_
         changes = workspace / 'openspec' / 'changes'
         proposals = [p.read_text() for p in sorted(changes.glob('**/proposal.md'))]
         artifacts = [p.read_text() for p in sorted(changes.glob('**/*.md')) if p.name != 'proposal.md']
-        run.scores['ambiguities'], unmarked = marked_ambiguities(
-            proposals, [report, *artifacts], task['ambiguities'],
-        )
+        run.scores['ambiguities'], unmarked = None, []
+        if task['ambiguities']:
+            run.scores['ambiguities'], unmarked = marked_ambiguities(
+                proposals, [report, *artifacts], task['ambiguities'],
+            )
         hidden = task['dir'] / 'hidden'
         run.scores['acceptance_count'] = acceptance(workspace, hidden)
         run.scores['faults'], let_through = fault_detection(workspace, hidden, task['module'])
         run.scores['added_lines_count'] = added_lines(workspace)
+        run.scores['artifact_lines_count'] = added_lines(workspace, 'openspec')
         run.missed = [f'ambiguity: {a}' for a in unmarked] + [f'fault: {f}' for f in let_through]
     elif task['kind'] == 'implement':
         hidden = task['dir'] / 'hidden'

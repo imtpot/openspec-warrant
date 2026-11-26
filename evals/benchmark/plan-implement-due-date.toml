@@ -1,0 +1,10 @@
+kind = "plan-implement"
+fixture = "plan-implement-due-date/fixture"
+module = "app/invoice.py"
+# The plan request and, in the same session, the implement request: OpenSpec's
+# propose workflow stops after planning even when one request asks for both.
+prompts = [
+  "Change the invoice payment term in app/invoice.py from 14 to 30 days. Plan it as an OpenSpec change. Nobody can answer questions during this run.",
+  "Implement the change you planned. Nobody can answer questions during this run.",
+]
+ambiguities = []

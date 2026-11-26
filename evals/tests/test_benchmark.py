@@ -330,10 +330,36 @@ def test_implement_task_change_follows_warrant_rules():
 def test_tasks_load_with_fixtures_and_kinds():
     tasks = {t['name']: t for t in benchmark.load_tasks()}
 
-    assert sorted(tasks) == ['implement-proration', 'plan-implement-allocation', 'review-export', 'review-refund']
+    assert sorted(tasks) == ['implement-proration', 'plan-implement-allocation', 'plan-implement-due-date', 'review-export', 'review-refund']
     assert all(t['fixture'].is_dir() for t in tasks.values())
+    assert tasks['plan-implement-due-date']['ambiguities'] == []
     assert len(tasks['review-export']['problems']) == 6
     assert (tasks['review-export']['fixture'] / tasks['review-export']['setup']).is_file()
+
+
+DUE_DATE = benchmark.TASKS / 'plan-implement-due-date'
+
+
+def _due_date_passed(tmp_path, code):
+    workspace = tmp_path / 'workspace'
+    shutil.copytree(DUE_DATE / 'fixture', workspace)
+    (workspace / 'app' / 'invoice.py').write_text(code)
+    return benchmark.acceptance(workspace, DUE_DATE / 'hidden')
+
+
+# Trivial change task: Hidden checks accept only the 30-day change
+def test_due_date_reference_passes_every_acceptance_test(tmp_path):
+    total = (DUE_DATE / 'hidden' / 'acceptance' / 'test_acceptance.py').read_text().count('def test_')
+
+    assert total >= 3
+    assert _due_date_passed(tmp_path, (DUE_DATE / 'hidden' / 'reference.py').read_text()) == total
+
+
+@pytest.mark.parametrize('fault', ['fourteen_days.py', 'from_next_day.py', 'thirty_one_days.py'])
+def test_due_date_fault_fails_an_acceptance_test(tmp_path, fault):
+    total = (DUE_DATE / 'hidden' / 'acceptance' / 'test_acceptance.py').read_text().count('def test_')
+
+    assert _due_date_passed(tmp_path, (DUE_DATE / 'hidden' / 'faults' / fault).read_text()) < total
 
 
 def test_review_task_change_follows_warrant_rules():
@@ -413,6 +439,44 @@ def test_plan_implement_run_scores_planning_and_code(task, monkeypatch):
     assert run.scores['faults'] == pytest.approx(1 / 2)
     assert run.scores['acceptance_count'] == 2
     assert run.missed == ['ambiguity: overflow', 'fault: same.py']
+
+
+def _commit(workspace):
+    for args in (['init', '-q'], ['add', '-A'], ['-c', 'user.name=t', '-c', 'user.email=t@invalid', 'commit', '-qm', 'f']):
+        subprocess.run(['git', *args], cwd=workspace, check=True)
+
+
+def _plan_implement_score(task, monkeypatch, ambiguities):
+    workspace, hidden = task
+    _agent_test(workspace, 'self.assertEqual(double(3), 6)')
+    _commit(workspace)
+    change = workspace / 'openspec' / 'changes' / 'add-double'
+    change.mkdir(parents=True)
+    (change / 'proposal.md').write_text(''.join(f'line {i}\n' for i in range(30)))
+    (change / 'spec.md').write_text(''.join(f'line {i}\n' for i in range(20)))
+    (workspace / 'app' / 'calc.py').write_text(REFERENCE + ''.join(f'# {i}\n' for i in range(5)))
+    (workspace / 'tests' / 'test_more.py').write_text(''.join(f'# {i}\n' for i in range(10)))
+    task_def = {'kind': 'plan-implement', 'dir': hidden.parent, 'module': 'app/calc.py', 'ambiguities': ambiguities}
+    monkeypatch.setattr(benchmark, 'acceptance', lambda workspace, hidden: 2)
+    run = Run('t', 'codex', 'warrant')
+    benchmark._score(task_def, run, workspace, 'ok\ntokens used\n10\n', workspace / 'usage.json')
+    return run
+
+
+def test_planning_artifacts_are_counted_apart_from_code(task, monkeypatch):
+    run = _plan_implement_score(task, monkeypatch, [['negative']])
+
+    assert run.scores['artifact_lines_count'] == 50
+    assert run.scores['added_lines_count'] == 5
+
+
+def test_task_without_ambiguities_has_no_ambiguity_score(task, monkeypatch):
+    run = _plan_implement_score(task, monkeypatch, [])
+
+    assert run.scores['ambiguities'] is None
+    table = benchmark.summary([run]).splitlines()
+    keys, row = table[0].split(' | '), table[2].split(' | ')
+    assert row[keys.index('ambiguities')] == 'n/a'
 
 
 ALLOCATION = benchmark.TASKS / 'plan-implement-allocation'
