@@ -32,10 +32,12 @@ OpenSpec's. `openspec_skills()` clones OpenSpec once per version into
 - No change: fails, `prepare_arm` appends the whole file.
 - Standard library: works. The arm builds the text to append from
   `rules.yaml` by lines: `warrant-rules-only` keeps the lines from `rules:` up
-  to `operations:`; `warrant-no-subagents` drops the two entries that contain
-  "sub-agent" and "sub-agent's model" and replaces the entry that starts with
-  "[warrant] After each sub-agent reports" with the wording in the proposal's
-  Assumptions. A YAML parser is not needed and is not installed.
+  to `operations:`; `warrant-no-subagents` drops the two entries that start with
+  "[warrant] Implement each task group in a separate, fresh context" and
+  "[warrant] If you can choose a sub-agent's model", and replaces the entry
+  that starts with "[warrant] After each sub-agent reports" with the wording in
+  the proposal's Assumptions. Entries are matched by their start, because all
+  three contain "sub-agent". A YAML parser is not needed and is not installed.
 
 ### Superpowers skills
 

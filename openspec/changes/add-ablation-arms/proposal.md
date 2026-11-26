@@ -36,7 +36,8 @@ skill set.
 This change adds arms to the harness; it does not run them or change the kit.
 
 - Running the arms and publishing results (uses model quota, runs manually).
-- An arm without the artifact review.
+- An arm that is the full warrant arm without only the artifact review
+  (`warrant-rules-only` also has no artifact review, together with no skills).
 - Other external kits, such as mattpocock/skills.
 - Removing any part of warrant based on the results.
 
