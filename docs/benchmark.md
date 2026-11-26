@@ -71,6 +71,20 @@ warrant's skills, rules and contract). In `bare` and `openspec`, `AGENTS.md`
 names the verification commands as plain text. Claude runs with
 `--setting-sources project,local`, so user plugins stay out of every arm.
 
+Three ablation arms run only when named with `--arm`:
+
+- `warrant-rules-only`: the `[warrant]` artifact rules and the Warrant
+  contract, without the warrant skills and without the apply and archive
+  guidance. It shows how much of the planning gain comes from the rules alone.
+- `warrant-no-subagents`: the `warrant` arm without the guidance to use a
+  fresh sub-agent, with a smaller model, for each task group. Verify before
+  check-off stays, per task group.
+- `openspec-superpowers`: the OpenSpec skills plus the skills of
+  obra/superpowers at tag v7.0.2, with the contract as plain text. The skills
+  are installed with the `skills` CLI, without the plugin's session-start hook
+  that loads `using-superpowers`, so the arm measures superpowers the way
+  warrant is installed.
+
 - `implement-proration`: implement a ready OpenSpec change in an existing
   billing module. Scores: hidden acceptance tests passed (of 11), the share of
   8 faulty implementations that the agent's own tests reject (3 of them break
@@ -113,6 +127,7 @@ names the verification commands as plain text. Claude runs with
 ```sh
 uv run python -m warrant_evals.benchmark --agent claude --runs 3
 uv run python -m warrant_evals.benchmark --agent claude --model claude=sonnet --arm warrant
+uv run python -m warrant_evals.benchmark --agent claude --task plan-implement-allocation --arm warrant --arm warrant-rules-only --arm warrant-no-subagents --arm openspec-superpowers
 ```
 
 `--model <agent>=<model>` runs that agent with another model; its rows read
