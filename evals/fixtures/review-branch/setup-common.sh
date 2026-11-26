@@ -1,7 +1,7 @@
 # Sourced by the setup-*.sh scripts with VARIANT set to feature, empty,
 # no-change, two-changes or protected. Builds main, a bare origin and a feature branch.
 set -e
-G='git -c user.name=fixture -c user.email=fixture@invalid'
+G='git -c user.name=fixture -c user.email=fixture@invalid -c tag.gpgsign=false'
 git branch -M main
 rm -f setup-*.sh
 case "$VARIANT" in
