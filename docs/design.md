@@ -127,6 +127,12 @@ Remaining drift:
 - No skill asks for short replies (principle 5). The benchmark records
   tokens per arm; decide from its results and real use whether replies are too
   long.
+- Deferred: a shipped check script (EARS, Assumptions, task coverage,
+  `Result: exit 0`) run from a git `pre-commit` hook, so that an archive commit
+  without passing results is blocked for any agent. Not built because no
+  archived change has ever recorded a verification result other than
+  `Result: exit 0`. Revisit when an eval or benchmark run shows tasks checked
+  off or a change archived without passing results.
 
 ## Success criteria
 
