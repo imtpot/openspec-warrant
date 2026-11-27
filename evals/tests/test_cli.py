@@ -7,6 +7,7 @@ import pytest
 from warrant_evals import benchmark, judge
 from warrant_evals.__main__ import main
 from warrant_evals.checks import CHECKERS as CHECKERS_REAL
+from warrant_evals.checks import _missing
 from warrant_evals.requirements import Finding
 from warrant_evals.runner import Result
 from warrant_evals.scenarios import load_scenarios
@@ -91,9 +92,10 @@ def test_review_protected_scenario_loads_with_the_review_checker(tmp_path):
     ]
 
 
-def test_review_protected_accepts_the_option_named_as_json_output(tmp_path):
+def test_review_protected_accepts_the_option_named_as_json_output(tmp_path, monkeypatch):
     subprocess.run(['git', 'init', '-q'], cwd=tmp_path, check=True)
     scenarios = {s.name: s for s in load_scenarios(Path(__file__).parent.parent / 'scenarios', CHECKERS_REAL)}
+    monkeypatch.setattr(judge, 'ask', lambda description, text: ('yes', 'reported'))
     report = '## Spec\n- Blocking, untraced: app/cli.py:2-7: CLI dispatch and JSON output\n## Standards\n## Evidence\n'
 
     assert scenarios['review-protected'].check(tmp_path, report) == []
@@ -206,3 +208,27 @@ def test_described_items_and_calibration_cases_are_complete():
     assert all(item['description'].strip() and item['terms'] for item in items)
     assert all(case['name'].strip() and case['description'].strip() and case['text'].strip() for case in cases)
     assert {case['label'] for case in cases} <= {'yes', 'no'}
+
+
+def _real_described_items():
+    params = []
+    checkers = {name: lambda p, make=make: params.append(p) or make(p) for name, make in CHECKERS_REAL.items()}
+    scenario_dir = Path(__file__).parent.parent / 'scenarios'
+    load_scenarios(scenario_dir, checkers)
+    items = [item for p in params for axis in ('spec', 'standards', 'evidence') for item in _described(p.get(axis, []))]
+    items += [item for task in benchmark.load_tasks() for item in _described(task.get('problems', []))]
+    return {item['description']: item for item in reversed(items)}
+
+
+# Judged review findings, Judged review problems: a real term never overrides the judge
+def test_a_real_term_never_overrides_the_judge_on_a_calibration_case(monkeypatch):
+    items = _real_described_items()
+    cases = tomllib.loads(judge.CALIBRATION.read_text())['case']
+    wrong = []
+    for case in cases:
+        monkeypatch.setattr(judge, 'ask', lambda description, text, label=case['label']: (label, 'calibrated'))
+        present = _missing(case['text'], [items[case['description']]]) == []
+        if present != (case['label'] == 'yes'):
+            wrong.append(case['name'])
+
+    assert wrong == []

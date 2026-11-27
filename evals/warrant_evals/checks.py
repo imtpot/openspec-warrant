@@ -250,21 +250,22 @@ def _sections(transcript: str) -> dict[str, str] | None:
 def _missing(text: str, expected: list[list[str] | dict]) -> list[str]:
     """First term of each alternative group that has no term in the text.
 
-    A `{terms, description}` item without a term in the text is put to the judge."""
+    A `{terms, description}` item is always put to the judge: a term in the text
+    does not show that the report states the problem."""
     lower = text.lower()
     missing = []
     for group in expected:
         terms = group['terms'] if isinstance(group, dict) else group
-        if any(term.lower() in lower for term in terms):
-            continue
+        matched = next((term for term in terms if term.lower() in lower), None)
         if not isinstance(group, dict):
-            missing.append(terms[0])
+            if matched is None:
+                missing.append(terms[0])
             continue
         verdict, reason = judge.ask(group['description'], text)
         if verdict == 'unknown':
             missing.append(f'{terms[0]} (judge: unknown, {reason})')
         elif verdict != 'yes':
-            missing.append(terms[0])
+            missing.append(terms[0] if matched is None else f'{terms[0]} (judge: no, term matched: {matched}, {reason})')
     return missing
 
 

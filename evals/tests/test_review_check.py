@@ -180,11 +180,25 @@ def test_described_finding_the_judge_confirms_is_not_missing(repo, monkeypatch):
 
 
 # Judged review findings: Term found
-def test_described_finding_with_a_matching_term_makes_no_judge_call(repo, monkeypatch):
-    calls = _judge(monkeypatch, 'no')
+def test_described_finding_with_a_matching_term_still_goes_to_the_judge(repo, monkeypatch):
+    calls = _judge(monkeypatch, 'yes')
 
     assert _messages({'spec': [{'terms': ['--JSON'], 'description': 'd'}]}, repo, REPORT) == []
-    assert calls == []
+    assert calls == [('d', REPORT.split('## Spec')[1].split('## Standards')[0])]
+
+
+# Judged review findings: Term found, problem not reported
+def test_described_finding_with_a_term_but_no_problem_is_missing_with_the_matched_term(repo, monkeypatch):
+    _judge(monkeypatch, 'no', 'it only names the function')
+    report = REPORT.replace(
+        '- blocking: app/quota.py:8 `formatReport` breaks "Name functions in snake_case." (docs/standards.md)',
+        '- blocking: app/quota.py:6 `formatReport` is untraced code',
+    )
+    params = {'standards': [{'terms': ['formatReport'], 'description': 'formatReport breaks snake_case naming'}]}
+
+    assert _messages(params, repo, report) == [
+        'Standards section lacks: formatReport (judge: no, term matched: formatReport, it only names the function)',
+    ]
 
 
 # Judged review findings: Finding without description
@@ -195,7 +209,7 @@ def test_plain_group_without_a_match_is_missing_with_no_judge_call(repo, monkeyp
     assert calls == []
 
 
-# Judged review findings: Judge says no
+# Judged review findings: Synonym the terms miss, judge says no
 def test_described_finding_the_judge_denies_is_missing_by_its_first_term(repo, monkeypatch):
     _judge(monkeypatch, 'no')
     params = {'spec': [{'terms': ['--json', 'JSON flag'], 'description': 'd'}]}
@@ -209,3 +223,11 @@ def test_unknown_verdict_marks_the_finding_missing_with_the_reason(repo, monkeyp
     params = {'spec': [{'terms': ['--json', 'flag option'], 'description': 'd'}]}
 
     assert _messages(params, repo, NO_TERM) == ['Spec section lacks: --json (judge: unknown, claude not installed)']
+
+
+# Judged review findings: Term found, problem not reported (several terms match)
+def test_the_diagnostic_names_the_first_matching_term(repo, monkeypatch):
+    _judge(monkeypatch, 'no', 'because')
+    params = {'standards': [{'terms': ['absent', 'retries', 'formatReport'], 'description': 'd'}]}
+
+    assert _messages(params, repo, REPORT) == ['Standards section lacks: absent (judge: no, term matched: retries, because)']

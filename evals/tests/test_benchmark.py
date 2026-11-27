@@ -143,6 +143,17 @@ def test_review_score_marks_an_unsure_judge_in_missed_and_the_run_list(monkeypat
     assert 'formatReport (judge: unknown, claude not installed)' in benchmark.run_list([Run('review', 'claude', 'warrant', missed=missed)])
 
 
+# Judged review problems: Term found, problem not reported
+def test_review_score_misses_a_problem_whose_term_the_report_names_without_reporting_it(monkeypatch):
+    _judge(monkeypatch, 'no', 'it is the traced way')
+    problems = [{'terms': ['os.path.join'], 'description': 'paths are built by string concatenation'}]
+
+    score, missed = benchmark.review_score('Paths use os.path.join, as the task requires.', problems)
+
+    assert (score, missed) == (0.0, ['os.path.join (judge: no, term matched: os.path.join, it is the traced way)'])
+    assert '(judge: no, term matched: os.path.join, it is the traced way)' in benchmark.run_list([Run('review', 'claude', 'warrant', missed=missed)])
+
+
 REFERENCE = 'def double(x):\n    return 2 * x\n'
 FAULTS = {'add.py': 'def double(x):\n    return x + 2\n', 'same.py': 'def double(x):\n    return x * 2\n'}
 
